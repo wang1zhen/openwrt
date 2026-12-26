@@ -1,0 +1,81 @@
+name: Build OpenWrt Firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - custom
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo docker system prune -af || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cpio file flex bison g++ gawk gettext git \
+            libelf-dev libncurses-dev libssl-dev python3-setuptools \
+            qemu-utils rsync swig time unzip wget zlib1g-dev genisoimage
+
+      - name: Update feeds
+        run: ./update_feeds.sh
+
+      - name: Load configuration
+        run: |
+          cp custom.diff .config
+          make defconfig
+
+      - name: Download sources
+        run: make download -j$(nproc)
+
+      - name: Compile firmware
+        run: |
+          make -j$(nproc) || make -j1 V=s
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p artifacts
+          cp -v \
+            bin/targets/x86/64/openwrt-x86-64-generic-squashfs-combined-efi.img.gz \
+            bin/targets/x86/64/openwrt-x86-64-generic-squashfs-combined-efi.vmdk \
+            bin/targets/x86/64/openwrt-x86-64-generic-squashfs-rootfs.img.gz \
+            bin/targets/x86/64/openwrt-x86-64-generic.manifest \
+            bin/targets/x86/64/sha256sums \
+            bin/targets/x86/64/config.buildinfo \
+            bin/targets/x86/64/feeds.buildinfo \
+            bin/targets/x86/64/version.buildinfo \
+            artifacts/
+          ls -lh artifacts/
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-x86-64-firmware
+          path: artifacts/
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RELEASE_TAG="openwrt-25.12.7-${GITHUB_RUN_NUMBER}"
+          VERSION_STR="$(cat artifacts/version.buildinfo)"
+          gh release create "${RELEASE_TAG}" artifacts/* \
+            --title "OpenWrt 25.12.7 (${VERSION_STR}) #${GITHUB_RUN_NUMBER}" \
+            --notes "Automated build from commit \`${GITHUB_SHA}\` (${VERSION_STR})."
