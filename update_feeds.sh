@@ -16,17 +16,15 @@ rm -rf \
     feeds/packages/net/v2ray* \
     feeds/packages/net/sing* \
     feeds/packages/net/smartdns \
-    feeds/packages/utils/v2dat \
-    feeds/packages/lang/golang
+    feeds/packages/utils/v2dat
 
-# Replace Go toolchain
-git clone \
-    https://github.com/kenzok8/golang \
-    -b 1.26 \
-    feeds/packages/lang/golang
+# Xray-core 26.12+ and AdGuardHome 1.0.3+ require Go >= 1.27
+sed -i 's|^PKG_BUILD_DEPENDS:=golang/host$|PKG_BUILD_DEPENDS:=golang1.27/host|' \
+    feeds/small/xray-core/Makefile \
+    feeds/kenzo/adguardhome/Makefile
 
 # IMPORTANT: regenerate indexes after modifying feed contents
-./scripts/feeds update -i packages luci
+./scripts/feeds update -i packages luci kenzo small
 
 # Clean old feed symlinks and reinstall
 rm -rf package/feeds
